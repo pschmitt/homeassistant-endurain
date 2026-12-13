@@ -249,3 +249,114 @@ window.customCards.push({
   name: "Activity Heatmap",
   description: "GitHub-style calendar of active days",
 });
+
+/*
+ * run-streak-card: big weekly run streak with per-week pips.
+ *
+ * type: custom:run-streak-card
+ * entity: sensor.endurain_pschmitt_run_streak
+ * color: "#ff6529"
+ */
+class RunStreakCard extends HTMLElement {
+  setConfig(config) {
+    if (!config.entity) throw new Error("entity is required");
+    this._config = { color: "#ff6529", ...config };
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const st = hass.states[this._config.entity];
+    const sig = st ? st.last_updated : "";
+    if (sig !== this._sig) {
+      this._sig = sig;
+      this._render();
+    }
+  }
+
+  getCardSize() {
+    return 4;
+  }
+
+  _render() {
+    if (!this.shadowRoot || !this._config) return;
+    const c = this._config.color;
+    const st = this._hass && this._hass.states[this._config.entity];
+    const a = (st && st.attributes) || {};
+    const weeks = st && !isNaN(Number(st.state)) ? Number(st.state) : null;
+    const perWeek = a.runs_per_week || 3;
+    const km = a.min_distance_km || 12;
+    const needed = Number(a.this_week_runs_needed || 0);
+    const spare = Number(a.spare_runs || 0);
+    const hist = Array.isArray(a.history) ? a.history : [];
+    const lastIdx = hist.length - 1;
+    const since = a.since
+      ? new Date(a.since + "T00:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+      : "";
+    const status = a.at_risk
+      ? { text: `${needed} more run${needed === 1 ? "" : "s"} this week`, cls: "risk" }
+      : { text: "This week is safe", cls: "safe" };
+    const cols = hist
+      .map((h, i) => {
+        const runs = Number(h.runs) || 0;
+        const pips = Array.from({ length: perWeek }, (_, k) => `<i class="${k < runs ? "on" : ""}"></i>`).join("");
+        const extra = runs > perWeek ? `<b>+${runs - perWeek}</b>` : "<b></b>";
+        const label = new Date(h.week + "T00:00").toLocaleDateString(undefined, { day: "numeric", month: "numeric" });
+        return `<div class="wk ${i === lastIdx ? "cur" : ""}" title="Week of ${h.week}: ${runs} run${runs === 1 ? "" : "s"}"><div class="pips">${pips}</div>${extra}<span>${label}</span></div>`;
+      })
+      .join("");
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { --c: ${c}; }
+        ha-card { overflow: hidden; position: relative; padding: 20px 20px 16px; color: #fff;
+          background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--c) 45%, #000) 0%, #1b1210 55%, #120c0b 100%); }
+        .top { display: flex; align-items: center; gap: 18px; }
+        .flame { font-size: 64px; line-height: 1; filter: drop-shadow(0 0 14px var(--c)); animation: flick 2.4s ease-in-out infinite; }
+        @keyframes flick { 0%,100% { transform: scale(1) rotate(-2deg); } 50% { transform: scale(1.08) rotate(2deg); } }
+        .num { font-size: 72px; font-weight: 800; line-height: 1; letter-spacing: -2px;
+          background: linear-gradient(180deg, #fff, var(--c)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+        .unit { font-size: 15px; opacity: .8; text-transform: uppercase; letter-spacing: 2px; margin-top: 4px; }
+        .sub { font-size: 12px; opacity: .6; margin-top: 2px; }
+        .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 14px; }
+        .chip { padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,.1); }
+        .chip.safe { background: rgba(80,200,120,.22); color: #8ff0b0; }
+        .chip.risk { background: rgba(255,80,60,.28); color: #ffb0a5; }
+        .chip.gold { background: rgba(255,200,60,.2); color: #ffd966; }
+        .grid { display: grid; grid-template-columns: repeat(${Math.max(hist.length, 1)}, 1fr); gap: 6px; }
+        .wk { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 0 4px; border-radius: 10px; }
+        .wk.cur { background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 70%, transparent); }
+        .pips { display: flex; flex-direction: column-reverse; gap: 4px; }
+        .pips i { width: 14px; height: 14px; border-radius: 50%; background: rgba(255,255,255,.1); }
+        .pips i.on { background: var(--c); box-shadow: 0 0 8px var(--c); }
+        .wk b { font-size: 10px; height: 12px; color: #ffd966; }
+        .wk span { font-size: 9px; opacity: .5; }
+      </style>
+      <ha-card>
+        <div class="top">
+          <div class="flame">🔥</div>
+          <div>
+            <div class="num">${weeks === null ? "–" : weeks}</div>
+            <div class="unit">week streak</div>
+            ${since ? `<div class="sub">since ${since}</div>` : ""}
+          </div>
+        </div>
+        <div class="chips">
+          <span class="chip ${status.cls}">${status.text}</span>
+          <span class="chip gold">${spare} spare run${spare === 1 ? "" : "s"}</span>
+          <span class="chip">${perWeek}× ≥${km} km / week</span>
+          <span class="chip">${a.runs ?? 0} / ${a.runs_required ?? 0} runs</span>
+        </div>
+        <div class="grid">${cols}</div>
+      </ha-card>`;
+  }
+}
+
+if (!customElements.get("run-streak-card")) {
+  customElements.define("run-streak-card", RunStreakCard);
+}
+window.customCards.push({
+  type: "run-streak-card",
+  name: "Run Streak",
+  description: "Weekly run streak with per-week pips",
+});
