@@ -17,7 +17,7 @@ from homeassistant.const import PERCENTAGE, UnitOfLength, UnitOfMass
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.util import slugify
+from homeassistant.util import dt as dt_util, slugify
 
 from .activity import (
     activity_distance_km,
@@ -28,6 +28,9 @@ from .activity import (
     activity_url,
     extract_lap_route_points,
     extract_route_points,
+    run_streak,
+    STREAK_MIN_KM,
+    STREAK_RUNS_PER_WEEK,
 )
 from .const import (
     ATTR_ACTIVITY_COUNT,
@@ -100,6 +103,7 @@ async def async_setup_entry(
             EndurainLatestWorkoutSensor(coordinator, entry),
             EndurainNotificationsSensor(coordinator, entry),
             EndurainActiveDaysSensor(coordinator, entry),
+            EndurainRunStreakSensor(coordinator, entry),
             EndurainStepsSensor(coordinator, entry),
             EndurainSleepSensor(coordinator, entry),
             EndurainWeightSensor(coordinator, entry),
@@ -333,6 +337,47 @@ class EndurainActiveDaysSensor(EndurainEntity, SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the per-day activity map."""
         return {"days": self._days}
+
+
+class EndurainRunStreakSensor(EndurainEntity, SensorEntity):
+    """Weekly run streak: 3+ runs of 12+ km per week, with pre/post-poning allowed."""
+
+    _attr_icon = "mdi:fire"
+    _attr_name = "Run Streak"
+    _attr_native_unit_of_measurement = "weeks"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: EndurainCoordinator, entry: ConfigEntry) -> None:
+        """Initialize the run streak sensor."""
+        super().__init__(coordinator, entry)
+        self._attr_unique_id = f"{entry.entry_id}_run_streak"
+
+    @property
+    def _streak(self) -> dict[str, Any]:
+        activities = (self.coordinator.data or {}).get("recent_activities") or []
+        return run_streak(activities, dt_util.now().date())
+
+    @property
+    def native_value(self) -> int:
+        """Return the streak length in weeks."""
+        return self._streak["weeks"]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return streak details."""
+        streak = self._streak
+        return {
+            "since": streak["since"],
+            "runs": streak["runs"],
+            "runs_required": streak["required"],
+            "spare_runs": streak["spare"],
+            "this_week_runs": streak["this_week_runs"],
+            "this_week_runs_needed": streak["this_week_needed"],
+            "at_risk": streak["at_risk"],
+            "min_distance_km": STREAK_MIN_KM,
+            "runs_per_week": STREAK_RUNS_PER_WEEK,
+            "history": streak["history"],
+        }
 
 
 class EndurainNotificationsSensor(EndurainEntity, SensorEntity):

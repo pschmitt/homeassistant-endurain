@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date, timedelta
 from typing import Any
 
 # Endurain v0.21+ sends activity types as string keys (see GET /activities/types).
@@ -181,3 +182,107 @@ def _extract_lap_end_point(waypoint: Any) -> tuple[float, float] | None:
     if isinstance(lat, int | float) and isinstance(lon, int | float):
         return float(lat), float(lon)
     return None
+
+
+RUN_TYPES = frozenset({"run", "trail_run", "virtual_run"})
+STREAK_MIN_KM = 12.0
+STREAK_RUNS_PER_WEEK = 3
+
+
+def run_streak(
+    activities: list[Mapping[str, Any]],
+    today: date,
+    min_km: float = STREAK_MIN_KM,
+    per_week: int = STREAK_RUNS_PER_WEEK,
+) -> dict[str, Any]:
+    """Compute the weekly run streak (Mon-Sun weeks).
+
+    A week is kept when the running balance of qualifying runs since the streak
+    start is at least ``per_week`` per elapsed week, so extra runs done in
+    advance cover a lighter week later and a missed run may be made up later.
+    The current, unfinished week never breaks the streak; it only counts once
+    the balance already covers it.
+    """
+    counts: dict[date, int] = {}
+    for activity in activities:
+        if activity.get("activity_type") not in RUN_TYPES:
+            continue
+        distance = activity_distance_km(activity) or 0.0
+        timestamp = activity_primary_timestamp(activity)
+        if distance < min_km or not timestamp:
+            continue
+        try:
+            day = date.fromisoformat(timestamp[:10])
+        except ValueError:
+            continue
+        monday = day - timedelta(days=day.weekday())
+        counts[monday] = counts.get(monday, 0) + 1
+
+    current_week = today - timedelta(days=today.weekday())
+    this_week_runs = counts.get(current_week, 0)
+    result: dict[str, Any] = {
+        "weeks": 0,
+        "since": None,
+        "runs": 0,
+        "required": 0,
+        "spare": 0,
+        "this_week_runs": this_week_runs,
+        "this_week_needed": per_week,
+        "at_risk": False,
+        "history": [],
+    }
+    if not counts:
+        return result
+
+    first_week = min(counts)
+    weeks: list[date] = []
+    cursor = first_week
+    while cursor <= current_week:
+        weeks.append(cursor)
+        cursor += timedelta(days=7)
+    deltas = [counts.get(week, 0) - per_week for week in weeks]
+
+    def valid_from(start: int, end: int) -> bool:
+        balance = 0
+        for delta in deltas[start : end + 1]:
+            balance += delta
+            if balance < 0:
+                return False
+        return True
+
+    # The current week only counts once the balance already covers it.
+    end = len(weeks) - 1
+    if not _any_valid(deltas, end):
+        end -= 1
+    if end < 0:
+        return result
+
+    start = next((i for i in range(end + 1) if valid_from(i, end)), None)
+    if start is None:
+        return result
+
+    balance = sum(deltas[start : end + 1])
+    result["weeks"] = end - start + 1
+    result["since"] = weeks[start].isoformat()
+    result["runs"] = sum(counts.get(w, 0) for w in weeks[start : end + 1])
+    result["required"] = per_week * result["weeks"]
+    result["spare"] = balance
+    if end < len(weeks) - 1:
+        # Current week still open: how many more runs are needed to keep it.
+        carried = balance
+        result["this_week_needed"] = max(0, per_week - carried - this_week_runs)
+        result["at_risk"] = result["this_week_needed"] > 0
+    else:
+        result["this_week_needed"] = 0
+    result["history"] = [
+        {"week": week.isoformat(), "runs": counts.get(week, 0)} for week in weeks[-12:]
+    ]
+    return result
+
+
+def _any_valid(deltas: list[int], end: int) -> bool:
+    """Return whether some streak start is valid through week index ``end``."""
+    return any(
+        all(sum(deltas[start : k + 1]) >= 0 for k in range(start, end + 1))
+        for start in range(end + 1)
+    )
