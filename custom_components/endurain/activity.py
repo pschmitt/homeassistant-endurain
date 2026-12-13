@@ -184,7 +184,9 @@ def _extract_lap_end_point(waypoint: Any) -> tuple[float, float] | None:
     return None
 
 
-RUN_TYPES = frozenset({"run", "trail_run", "virtual_run"})
+# Many runs (e.g. imported from Mi Fitness) are typed "workout"; the distance
+# threshold keeps short gym workouts out.
+RUN_TYPES = frozenset({"run", "trail_run", "virtual_run", "workout"})
 STREAK_MIN_KM = 12.0
 STREAK_RUNS_PER_WEEK = 3
 
