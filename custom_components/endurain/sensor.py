@@ -377,6 +377,7 @@ class EndurainRunStreakSensor(EndurainEntity, SensorEntity):
             "min_distance_km": STREAK_MIN_KM,
             "runs_per_week": STREAK_RUNS_PER_WEEK,
             "history": streak["history"],
+            "ignored_long_activities": streak["ignored"],
         }
 
 

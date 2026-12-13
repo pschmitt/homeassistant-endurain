@@ -204,10 +204,19 @@ def run_streak(
     the balance already covers it.
     """
     counts: dict[date, int] = {}
+    ignored: list[dict[str, Any]] = []
     for activity in activities:
-        if activity.get("activity_type") not in RUN_TYPES:
-            continue
         distance = activity_distance_km(activity) or 0.0
+        if activity.get("activity_type") not in RUN_TYPES:
+            if distance >= min_km:
+                ignored.append(
+                    {
+                        "date": (activity_primary_timestamp(activity) or "")[:10],
+                        "type": activity.get("activity_type"),
+                        "km": distance,
+                    }
+                )
+            continue
         timestamp = activity_primary_timestamp(activity)
         if distance < min_km or not timestamp:
             continue
@@ -230,6 +239,7 @@ def run_streak(
         "this_week_needed": per_week,
         "at_risk": False,
         "history": [],
+        "ignored": sorted(ignored, key=lambda i: i["date"], reverse=True)[:15],
     }
     if not counts:
         return result
