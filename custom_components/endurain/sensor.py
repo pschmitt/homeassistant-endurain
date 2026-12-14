@@ -17,9 +17,12 @@ from homeassistant.const import PERCENTAGE, UnitOfLength, UnitOfMass
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.util import dt as dt_util, slugify
+from homeassistant.util import dt as dt_util
+from homeassistant.util import slugify
 
 from .activity import (
+    STREAK_MIN_KM,
+    STREAK_RUNS_PER_WEEK,
     activity_distance_km,
     activity_extra_attributes,
     activity_name,
@@ -29,8 +32,6 @@ from .activity import (
     extract_lap_route_points,
     extract_route_points,
     run_streak,
-    STREAK_MIN_KM,
-    STREAK_RUNS_PER_WEEK,
 )
 from .const import (
     ATTR_ACTIVITY_COUNT,
