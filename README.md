@@ -46,6 +46,25 @@ reauthenticate with a key.
 Strava import actions take `file_path` for the matching CSV from a Strava
 export.
 
+## Nix
+
+The flake packages the integration for NixOS. Add it to
+`services.home-assistant.customComponents`:
+
+```nix
+{
+  inputs.endurain.url = "github:pschmitt/homeassistant-endurain";
+
+  # in a NixOS module
+  services.home-assistant.customComponents = [
+    inputs.endurain.packages.${pkgs.stdenv.hostPlatform.system}.endurain
+  ];
+}
+```
+
+Or apply `inputs.endurain.overlays.default` and use
+`pkgs.home-assistant-custom-components.endurain`.
+
 ## License
 
 [GPL-3.0-or-later](LICENSE). The included Endurain logos and icons are upstream
